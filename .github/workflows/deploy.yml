@@ -1,0 +1,217 @@
+# Deploy EagleLakeRocks to Fly -- the ONLY compliant deploy path.
+#
+# RULING (Kris, 2026-09-01), ruling-clode-flyio-deploys-originate-from-a-github-
+# hosted-repo-local-branch-and-worktree-work-rides-a-herman: a Fly.io deploy may
+# originate ONLY from a GitHub-hosted repository. An operator's Mac is no longer
+# a deploy source. This file replaces `flyctl deploy` run by hand from this
+# directory, which is how rocks.opeongo.net shipped until now.
+#
+# Fly's remote builder has NO git integration -- there is no --git-url and no
+# repo-pull mode. Compliance is achieved by moving the INITIATOR into CI, not by
+# configuring the builder. This file IS that initiator.
+#
+# ---------------------------------------------------------------------------
+# THIS IS THE ONE THAT IS NOT DJANGO
+# ---------------------------------------------------------------------------
+# todo-clode-build-the-workflow-dispatch-ci-deploy-path-for-every-fly-app names
+# this app specifically: "DONT assume one workflow fits the fleet. EagleLakeRocks
+# is a Go static binary + SQLite on Fly and is NOT in the ABOUT compose; the
+# Django apps share a shape it does not."
+#
+# So the grammar is shared -- workflow_dispatch only, venue -> config -> app,
+# mode defaults to plan, plan builds without releasing, the would-ship sha is
+# printed -- and the GATE is not. There is no migration drift to check because
+# there are no migrations, no manage.py, and no autodetector. The equivalent
+# question for a Go binary is "does the code the image will compile actually
+# compile, and does it pass vet", and that is what runs here.
+#
+# `go vet` before `go build` on purpose: vet catches the class this codebase can
+# actually ship (printf arg mismatches, unreachable code, lost struct tags) that
+# the compiler accepts happily. Both run against ./... so a package no build tag
+# currently reaches is still judged.
+#
+# The image is a scratch container built with CGO_ENABLED=0 (modernc.org/sqlite
+# is pure Go, which is why the binary can be static at all). The gate mirrors
+# that: same CGO_ENABLED, or it would compile a program the image never builds.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      venue:
+        description: 'Which venue receives this release (the fly config, and through it the app name, is derived from it)'
+        required: true
+        type: choice
+        options:
+          - prod
+      mode:
+        description: 'plan = run the gates and build the image without releasing it; apply = release it'
+        required: true
+        default: plan
+        type: choice
+        options:
+          - plan
+          - apply
+
+permissions:
+  contents: read
+
+# NEVER cancel-in-progress. Unlike a test run, a half-cancelled release is a
+# state, not a discarded result -- and this app's SQLite volume holds the ELPOA
+# hazard dataset.
+concurrency:
+  group: deploy-${{ inputs.venue }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: ${{ inputs.mode }} -> ${{ inputs.venue }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+
+      # -------------------------------------------------------------------
+      # GATE 0 -- trunk only. A workflow_dispatch can be aimed at any branch,
+      # and deploying a branch is exactly what the ruling routes to a HERMAN.
+      # -------------------------------------------------------------------
+      - name: 'Gate 0: the ref is trunk'
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF}" != "refs/heads/trunk" ]; then
+            echo "::error::refusing to deploy ${GITHUB_REF} -- only refs/heads/trunk may reach Fly."
+            echo "Branch and worktree work is exercised on a HERMAN and reaches Fly only after it lands on trunk."
+            exit 10
+          fi
+          echo "ref ${GITHUB_REF} at ${GITHUB_SHA}"
+
+      - name: Resolve the venue
+        id: venue
+        run: |
+          set -euo pipefail
+          case "${{ inputs.venue }}" in
+            prod) config="fly.toml" ;;
+            *)    echo "::error::unknown venue '${{ inputs.venue }}' -- no fly config is mapped to it."; exit 2 ;;
+          esac
+
+          if [ ! -f "$config" ]; then
+            echo "::error::$config is not in this tree -- the venue names a config that does not exist."
+            exit 2
+          fi
+
+          app="$(sed -n "s/^[[:space:]]*app[[:space:]]*=[[:space:]]*['\"]\([^'\"]*\)['\"].*/\1/p" "$config" | head -n1)"
+          if [ -z "$app" ]; then
+            echo "::error::$config declares no app name -- refusing to guess one."
+            exit 2
+          fi
+
+          echo "config=$config"    >> "$GITHUB_OUTPUT"
+          echo "app=$app"          >> "$GITHUB_OUTPUT"
+          echo "venue '${{ inputs.venue }}' -> $config -> app '$app'"
+
+      # -------------------------------------------------------------------
+      # THE SHA THIS RUN WOULD SHIP -- printed before the gates, in both modes,
+      # so a gate failure still names the commit it judged.
+      # -------------------------------------------------------------------
+      - name: The sha this run would ship
+        run: |
+          set -euo pipefail
+          echo "WOULD SHIP: ${GITHUB_SHA}"
+          echo "mode:  ${{ inputs.mode }}"
+          echo "app:   ${{ steps.venue.outputs.app }}"
+          {
+            echo "### ${{ inputs.mode }} -> ${{ steps.venue.outputs.app }}"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| would ship sha | \`${GITHUB_SHA}\` |"
+            echo "| subject | $(git log -1 --format=%s) |"
+            echo "| fly config | \`${{ steps.venue.outputs.config }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Go for the gate
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          # Read from go.mod rather than restated here: two declarations of one
+          # toolchain version drift, and the file the compiler already obeys is
+          # the one that should decide.
+          go-version-file: go.mod
+          cache: true
+
+      # -------------------------------------------------------------------
+      # THE GATE -- the Go twin of the Django apps' migration-drift check.
+      #
+      # Not tautological on CI: a package that fails to compile fails here,
+      # BEFORE the remote builder spends a build on it, and vet's findings are
+      # exactly the ones a green compile hides.
+      #
+      # CGO_ENABLED=0 mirrors the Dockerfile. Without it this would judge a
+      # cgo-linked build that the scratch image could never run.
+      # -------------------------------------------------------------------
+      - name: 'Gate: go vet'
+        env:
+          CGO_ENABLED: '0'
+        run: go vet ./...
+
+      - name: 'Gate: go build'
+        env:
+          CGO_ENABLED: '0'
+        run: go build ./...
+
+      # -------------------------------------------------------------------
+      # DEPLOY. flyctl is deliberately unpinned (a client for a moving server
+      # API); the ACTION that installs it is pinned to a commit sha.
+      # -------------------------------------------------------------------
+      - name: Install flyctl
+        uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
+
+      - name: Deploy
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FLY_API_TOKEN:-}" ]; then
+            echo "::error::FLY_API_TOKEN is not set on this repository."
+            exit 3
+          fi
+
+          if [ "${{ inputs.mode }}" = "plan" ]; then
+            echo "PLAN: building ${{ steps.venue.outputs.app }} from ${GITHUB_SHA} on the remote builder WITHOUT releasing it."
+            flyctl deploy --config "${{ steps.venue.outputs.config }}" --remote-only --build-only
+            echo "PLAN COMPLETE: image built, not released. sha ${GITHUB_SHA}"
+            echo "image built, not released -- sha \`${GITHUB_SHA}\`" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "APPLY: releasing ${{ steps.venue.outputs.app }} at ${GITHUB_SHA}."
+            flyctl deploy --config "${{ steps.venue.outputs.config }}" --remote-only
+          fi
+
+      # -------------------------------------------------------------------
+      # VERIFY -- never trust a deploy's own verdict.
+      #
+      # /healthz is this app's own check path (fly.toml declares it). Retries
+      # because the machine suspends when idle; a resume restores from a RAM
+      # snapshot in a few hundred ms but the first request can still lose the
+      # race. It still FAILS if the instance never serves.
+      # -------------------------------------------------------------------
+      - name: Verify the instance serves
+        if: inputs.mode == 'apply'
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          url="https://${{ steps.venue.outputs.app }}.fly.dev/healthz"
+          echo "probing $url"
+          for attempt in $(seq 1 20); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$url" || echo 000)"
+            echo "  attempt $attempt: HTTP $code"
+            if [ "$code" = "200" ]; then
+              echo "${{ steps.venue.outputs.app }} is serving ${GITHUB_SHA}."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::${{ steps.venue.outputs.app }} did not serve 200 on /healthz after 20 attempts."
+          flyctl status --config "${{ steps.venue.outputs.config }}" || true
+          exit 4
