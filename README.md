@@ -57,6 +57,8 @@ then pass it as `ADMIN_PASSWORD_HASH`. With no hash set the site runs read-only.
 | `DATA_DIR` | default `/data` |
 | `PORT` | default `8080` |
 
+The venue paths (Fly app, region, data directory, SQLite file, volume) are declared in [`APP_PROFILE.yaml`](APP_PROFILE.yaml), which the CLODE harness reads.
+
 ## Why it is built this way
 
 A Go static binary on `scratch` with SQLite on a volume — about 5 MB, 256 MB of

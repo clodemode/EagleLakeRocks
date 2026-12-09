@@ -1,0 +1,30 @@
+# APP_PROFILE.yaml — EagleLakeRocks' venue paths and identity. SOURCE OF TRUTH.
+#
+# This file is where EagleLakeRocks says where it lives: its Fly app, its data
+# paths and its volume. ABOUT (the CLODE harness) READS it through the
+# app_profile MCP tool and never hardcodes these values. A change that moves a
+# path changes it HERE, in the same commit. Spec: spec-clode-every-target-app-
+# declares-its-own-venue-paths-in-an-app-profile-at-its-repo-root-and-about-
+# reads-them-never-hardcodes-them.
+#
+# Platform path standard: /app is code, /data is persistent data. The code is
+# one static Go binary; the Fly volume rocks_data is mounted at /data and
+# holds the SQLite database. There is no interpreter, no manage.py and so no
+# code_dir to run a command from, and no container in the ABOUT compose, so no
+# local: or test: section. Build and test with the Go toolchain at the repo
+# root.
+#
+# Committed code metadata: never a secret, token, password, address, the
+# ELPOA production data or the dedication text. The schema is closed (ABOUT
+# refuses an unknown key).
+
+profile_version: 1
+app: eagle_lake_rocks
+repo: clodemode/EagleLakeRocks
+
+fly:
+  app: eagle-lake-rocks
+  region: yyz
+  data_dir: /data                    # the Fly volume's mount point
+  sqlite_file: /data/rocks.sqlite3
+  volume: rocks_data
