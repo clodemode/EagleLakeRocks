@@ -236,21 +236,31 @@ func (s *Store) CreateRock(r *Rock) error {
 
 func (s *Store) UpdateRock(r *Rock) error {
 	_, err := s.db.Exec(`UPDATE rock SET marker_id=?,nickname=?,local_name=?,latitude=?,
-	  longitude=?,size_m=?,depth_ft=?,status=?,dedication=?,source=?,hidden=? WHERE id=?`,
+	  longitude=?,size_m=?,depth_ft=?,status=?,verified=?,dedication=?,source=?,hidden=? WHERE id=?`,
 		r.MarkerID, r.Nickname, r.LocalName, r.Latitude, r.Longitude,
-		r.SizeM, r.DepthFt, r.Status, r.Dedication, r.Source, r.ID)
+		r.SizeM, r.DepthFt, r.Status, r.Verified, r.Dedication, r.Source, r.Hidden, r.ID)
 	return err
 }
 
 // MoveRock updates only the position. Used by drag-to-reposition on the map.
-func (s *Store) MoveRock(id int64, lat, lng float64) error {
-	_, err := s.db.Exec(`UPDATE rock SET latitude=?,longitude=? WHERE id=?`, lat, lng, id)
-	return err
+// Like DeleteRock it answers sql.ErrNoRows when that lake holds no such rock.
+func (s *Store) MoveRock(lakeID, id int64, lat, lng float64) error {
+	return s.execOne(`UPDATE rock SET latitude=?,longitude=? WHERE id=? AND lake_id=?`, lat, lng, id, lakeID)
 }
 
-func (s *Store) DeleteRock(id int64) error {
-	_, err := s.db.Exec(`DELETE FROM rock WHERE id=?`, id)
-	return err
+func (s *Store) DeleteRock(lakeID, id int64) error {
+	return s.execOne(`DELETE FROM rock WHERE id=? AND lake_id=?`, id, lakeID)
+}
+
+func (s *Store) execOne(q string, args ...any) error {
+	res, err := s.db.Exec(q, args...)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+	return sql.ErrNoRows
 }
 
 func (s *Store) count() (n int) {
