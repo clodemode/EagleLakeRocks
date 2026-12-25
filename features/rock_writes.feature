@@ -1,4 +1,3 @@
-# todo: todo-eagle-lake-rocks-security-review-2026-12-01-updaterock-placeholder-mismatch-dedications-harvestable
 Feature: Only a signed-in editor changes a rock, and a change touches only that rock
   Checked by handlers_test.go with the Go standard library only, one test per scenario.
   Every rock and lake in the tests is made up.
