@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"html/template"
 	"io/fs"
 	"log"
@@ -95,7 +97,20 @@ func (a *App) routes() http.Handler {
 			a.requireAuth(withLake(l.Slug, a.rockDelete)))
 	}
 
-	return logRequests(mux)
+	return logRequests(http.MaxBytesHandler(mux, maxBody))
+}
+
+// maxBody caps every request body. The largest real one is the rock form.
+const maxBody = 64 << 10
+
+// badBody answers a body that could not be read: 413 when it was over maxBody.
+func badBody(w http.ResponseWriter, err error, msg string) {
+	code := http.StatusBadRequest
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		code = http.StatusRequestEntityTooLarge
+	}
+	http.Error(w, msg, code)
 }
 
 func cacheControl(h http.Handler, v string) http.Handler {
@@ -336,7 +351,7 @@ func (a *App) loginForm(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form", 400)
+		badBody(w, err, "bad form")
 		return
 	}
 	if !a.auth.Check(r.PostFormValue("password")) {
@@ -345,11 +360,17 @@ func (a *App) loginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.auth.Issue(w, a.secure)
-	next := r.PostFormValue("next")
-	if !strings.HasPrefix(next, "/") {
-		next = "/"
+	http.Redirect(w, r, safeNext(r.PostFormValue("next")), http.StatusFound)
+}
+
+// safeNext keeps the sign-in redirect on this site. Browsers read "//host" and
+// "/\host" as another host, and drop tabs and newlines before they look.
+func safeNext(next string) string {
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") ||
+		strings.ContainsAny(next, "\\\t\r\n") {
+		return "/"
 	}
-	http.Redirect(w, r, next, http.StatusFound)
+	return next
 }
 
 func (a *App) logout(w http.ResponseWriter, r *http.Request) {
@@ -403,7 +424,7 @@ func (a *App) rockCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form", 400)
+		badBody(w, err, "bad form")
 		return
 	}
 	rk := Rock{LakeID: lake.ID, Status: "candidate", Source: "added via site"}
@@ -435,7 +456,7 @@ func (a *App) rockUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form", 400)
+		badBody(w, err, "bad form")
 		return
 	}
 	a.rockFromForm(r, rk)
@@ -448,6 +469,10 @@ func (a *App) rockUpdate(w http.ResponseWriter, r *http.Request) {
 
 // rockMove backs drag-to-reposition on the map. JSON in, JSON out.
 func (a *App) rockMove(w http.ResponseWriter, r *http.Request) {
+	lake := a.lakeOr404(w, r)
+	if lake == nil {
+		return
+	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		http.NotFound(w, r)
@@ -458,10 +483,15 @@ func (a *App) rockMove(w http.ResponseWriter, r *http.Request) {
 		Longitude float64 `json:"longitude"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		http.Error(w, `{"ok":false,"error":"bad json"}`, 400)
+		badBody(w, err, `{"ok":false,"error":"bad json"}`)
 		return
 	}
-	if err := a.store.MoveRock(id, body.Latitude, body.Longitude); err != nil {
+	err = a.store.MoveRock(lake.ID, id, body.Latitude, body.Longitude)
+	if errors.Is(err, sql.ErrNoRows) {
+		http.Error(w, `{"ok":false,"error":"no such rock"}`, http.StatusNotFound)
+		return
+	}
+	if err != nil {
 		http.Error(w, `{"ok":false}`, 500)
 		return
 	}
@@ -479,7 +509,12 @@ func (a *App) rockDelete(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if err := a.store.DeleteRock(id); err != nil {
+	err = a.store.DeleteRock(lake.ID, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
 		http.Error(w, "could not delete", 500)
 		return
 	}
