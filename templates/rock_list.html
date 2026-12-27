@@ -65,6 +65,6 @@
 </section>
 {{end}}
 
-<script>window.ROCKS = {{json .Rocks}};</script>
+<script type="application/json" id="rocks-data">{{json .Rocks}}</script>
 <script defer src="/static/js/map.js?v={{.V}}"></script>
 {{template "foot" .}}

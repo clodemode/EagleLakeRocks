@@ -58,6 +58,12 @@ then pass it as `ADMIN_PASSWORD_HASH`. With no hash set the site runs read-only.
 | `DATA_DIR` | default `/data` |
 | `PORT` | default `8080` |
 
+Ten wrong passwords from one address close sign-in to it for 15 minutes. A restart
+clears the count.
+
+The container starts as root only to take over the data volume, then runs as user
+65532 (`protection.go`).
+
 The venue paths (Fly app, region, data directory, SQLite file, volume) are declared in [`APP_PROFILE.yaml`](APP_PROFILE.yaml), which the CLODE harness reads.
 
 ## Why it is built this way
