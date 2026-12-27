@@ -11,7 +11,7 @@
   var el = document.getElementById('map');
   if (!el || typeof L === 'undefined') return;
 
-  var rocks = window.ROCKS || [];
+  var rocks = JSON.parse(document.getElementById('rocks-data').textContent) || [];
   var editable = el.dataset.editable === '1';
   var slug = el.dataset.lakeSlug;
 

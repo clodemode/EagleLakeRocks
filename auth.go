@@ -24,6 +24,7 @@ type Auth struct {
 	passwordHash []byte // bcrypt, from ADMIN_PASSWORD_HASH
 	signingKey   []byte // from SESSION_KEY, or random per-boot
 	enabled      bool
+	tries        tryLimit
 }
 
 func NewAuth() *Auth {

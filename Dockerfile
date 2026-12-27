@@ -1,6 +1,6 @@
 # Build a static binary, ship it on scratch. No runtime, no package manager,
 # nothing to patch — which is the point: this app must survive years of neglect.
-FROM golang:1.23-alpine AS build
+FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -18,4 +18,6 @@ COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /tmp/passwd /tmp/group /etc/
 ENV DATA_DIR=/data PORT=8080
 EXPOSE 8080
+# No USER line: it starts as root to take over the volume, then gives root up
+# (giveUpRoot in protection.go).
 ENTRYPOINT ["/eagle-lake-rocks"]

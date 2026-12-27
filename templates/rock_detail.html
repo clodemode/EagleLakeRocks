@@ -47,12 +47,13 @@
     <button type="submit">Save</button>
   </form>
   <form method="post" action="/{{.Lake.Slug}}/rock/{{.Rock.ID}}/delete"
-        onsubmit="return confirm('Delete {{.Rock.MarkerID}}? This cannot be undone.')">
-    <button class="danger">Delete this rock</button>
+        data-confirm="Delete {{.Rock.MarkerID}}? This cannot be undone.">
+    <button class="danger" disabled>Delete this rock</button>
   </form>
 </section>
 {{end}}
 
-<script>window.ROCKS = {{json .Rocks}};</script>
+<script type="application/json" id="rocks-data">{{json .Rocks}}</script>
+{{if .Authed}}<script defer src="/static/js/confirm.js?v={{.V}}"></script>{{end}}
 <script defer src="/static/js/map.js?v={{.V}}"></script>
 {{template "foot" .}}

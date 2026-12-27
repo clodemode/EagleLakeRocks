@@ -61,6 +61,9 @@ func main() {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		log.Fatalf("data dir: %v", err)
 	}
+	if err := giveUpRoot(dataDir); err != nil {
+		log.Fatalf("give up root: %v", err)
+	}
 	store, err := OpenStore(filepath.Join(dataDir, "rocks.sqlite3"))
 	if err != nil {
 		log.Fatalf("open store: %v", err)

@@ -9,6 +9,7 @@ import (
 	"html/template"
 	"io/fs"
 	"log"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -97,7 +98,7 @@ func (a *App) routes() http.Handler {
 			a.requireAuth(withLake(l.Slug, a.rockDelete)))
 	}
 
-	return logRequests(http.MaxBytesHandler(mux, maxBody))
+	return logRequests(securityHeaders(http.MaxBytesHandler(mux, maxBody)))
 }
 
 // maxBody caps every request body. The largest real one is the rock form.
@@ -355,11 +356,21 @@ func (a *App) loginSubmit(w http.ResponseWriter, r *http.Request) {
 		badBody(w, err, "bad form")
 		return
 	}
+	from := clientNet(r)
+	if wait, ok := a.auth.tries.take(from); !ok {
+		log.Print("sign-in refused: too many wrong passwords from one address")
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+		w.WriteHeader(http.StatusTooManyRequests)
+		a.render(w, "login.html", map[string]any{"Title": "Sign in",
+			"Error": "Too many wrong passwords. Wait 15 minutes, then try again."})
+		return
+	}
 	if !a.auth.Check(r.PostFormValue("password")) {
 		w.WriteHeader(http.StatusUnauthorized)
 		a.render(w, "login.html", map[string]any{"Title": "Sign in", "Error": "Incorrect password."})
 		return
 	}
+	a.auth.tries.clear(from)
 	a.auth.Issue(w, a.secure)
 	http.Redirect(w, r, safeNext(r.PostFormValue("next")), http.StatusFound)
 }
