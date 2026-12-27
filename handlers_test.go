@@ -220,3 +220,46 @@ func TestAnOversizedBodyIsRefused(t *testing.T) {
 		`{"note":"`+big+`","latitude":10.25,"longitude":20.25}`), 413)
 	s.wantUnchanged()
 }
+
+// features/dedications.feature
+
+func (s *site) dedicate() {
+	s.t.Helper()
+	s.rock.Dedication, s.second.Dedication = "made-up name one", "made-up name two"
+	for _, r := range []*Rock{&s.rock, &s.second} {
+		if err := s.app.store.UpdateRock(r); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+}
+
+func TestNothingThatListsTheRocksHoldsADedication(t *testing.T) {
+	for who, s := range map[string]*site{"a visitor": newSite(t), "an editor": signedIn(t)} {
+		s.dedicate()
+		for _, path := range []string{"/eagle/", "/api/eagle/rocks.geojson", "/api/eagle/rocks.csv"} {
+			w := s.do("GET", path, "", "")
+			s.wantCode(path, w, 200)
+			body := w.Body.String()
+			for _, r := range []Rock{s.rock, s.second} {
+				if !strings.Contains(body, r.MarkerID) {
+					t.Errorf("%s opens %s: rock %s is not listed", who, path, r.MarkerID)
+				}
+				if strings.Contains(body, r.Dedication) {
+					t.Errorf("%s opens %s: it holds the dedication of %s", who, path, r.MarkerID)
+				}
+			}
+		}
+	}
+}
+
+func TestARocksOwnPageShowsItsDedicationAndNoOther(t *testing.T) {
+	s := newSite(t)
+	s.dedicate()
+	w := s.do("GET", rockPath("eagle", s.rock.ID, ""), "", "")
+	s.wantCode("rock page", w, 200)
+	if body := w.Body.String(); !strings.Contains(body, `<dd class="dedication">`+s.rock.Dedication) {
+		t.Error("the page does not show the rock's own dedication")
+	} else if strings.Contains(body, s.second.Dedication) {
+		t.Error("the page holds another rock's dedication")
+	}
+}

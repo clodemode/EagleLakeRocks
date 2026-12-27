@@ -25,8 +25,9 @@ The 5 field-survey rocks carry `status: "unverified"` and have no ELPOA grid
 marker ID yet. They are real reports, not confirmed markers — treat them accordingly.
 
 The GeoJSON is served with `Access-Control-Allow-Origin: *` and is released under
-**CC BY 4.0**. Sponsor and memorial dedications are shown on the site but are
-deliberately **omitted from the open dataset**, so they are not bulk-harvestable.
+**CC BY 4.0**. Sponsor and memorial dedications are shown on each rock's own page
+and deliberately **left out of the lake page and the open dataset**, so they are
+not bulk-harvestable.
 
 ## Running it
 
