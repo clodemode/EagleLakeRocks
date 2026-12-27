@@ -187,6 +187,7 @@ func (a *App) rockList(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := range rocks {
 		rocks[i].URL = "/" + lake.Slug + "/rock/" + strconv.FormatInt(rocks[i].ID, 10) + "/"
+		rocks[i].Dedication = "" // the page hands every rock to the map; see geoJSON
 	}
 	var marked, candidates int
 	for _, rk := range rocks {
