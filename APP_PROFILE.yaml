@@ -23,8 +23,8 @@ app: eagle_lake_rocks
 repo: clodemode/EagleLakeRocks
 
 fly:
-  app: eagle-lake-rocks
-  region: yyz
+  app: rocks-kdt
+  region: iad
   data_dir: /data                    # the Fly volume's mount point
   sqlite_file: /data/rocks.sqlite3
   volume: rocks_data

@@ -2,8 +2,8 @@
 #
 # A Go static binary + SQLite on a persistent volume. 18 rocks, no background
 # jobs. Sized deliberately small; see SPEC for why the stack is not Django.
-app = "eagle-lake-rocks"
-primary_region = "yyz"   # Toronto — Eagle Lake is in Frontenac County, Ontario
+app = "rocks-kdt"
+primary_region = "iad"   # Ashburn: Fly closes Toronto (yyz) in early 2027
 
 [build]
 
